@@ -3909,6 +3909,7 @@ function initSalesStatsTab(){
   var dEl=document.getElementById('ss-date');
   if(!dEl.value)dEl.value=todayISO();
   loadSalesStatsForm();
+  loadAllPendingDeals();
 }
 /** ตั้งค่าเริ่มต้นช่วงวันที่ของ Dashboard ผลงานเซลล์ (เดือนปัจจุบัน) — ไม่ยิง API เอง ผู้เรียกต้องเรียก loadSalesStatsDashboard() ต่อ (แก้: เดิมยิงซ้ำ 2 รอบทุกครั้งที่โหลด) */
 function initSalesStatsDashboardDefaults(){
@@ -3951,12 +3952,13 @@ function renderSalesStatsFormTable(entries){
   if(!entries.length){body.innerHTML='<tr><td colspan="5"><div class="empty">ยังไม่มีรายชื่อพนักงานขาย — เพิ่มได้ที่แท็บ พนักงาน</div></td></tr>';return;}
   var html='';
   entries.forEach(function(e,i){
+    var safe=e.name.replace(/'/g,"\\'");
     html+='<tr>'
       +'<td class="ss-name-cell">'+e.name+'</td>'
       +'<td><input type="number" min="0" class="ss-input" data-i="'+i+'" data-f="received" value="'+(e.received||0)+'"></td>'
-      +'<td class="ss-deal-cell"><div class="ss-deal-count"><strong>'+(e.monthClosed||0)+'</strong> คัน</div><button class="btn btn-out btn-xs" onclick="openDealSearchModal(\''+e.name.replace(/'/g,"\\'")+'\')">+ จบ</button></td>'
-      +'<td class="ss-deal-cell"><div class="ss-deal-count">ปล่อย <strong>'+(e.monthReleased||0)+'</strong> / หลุด <strong>'+(e.monthLost||0)+'</strong></div><button class="btn btn-out btn-xs" onclick="openDealResolveModal(\''+e.name.replace(/'/g,"\\'")+'\')">ปล่อย / หลุด</button></td>'
-      +'<td class="ss-pending-display"><strong>'+(e.pending||0)+'</strong></td>'
+      +'<td class="ss-deal-cell"><div class="ss-deal-count"><strong id="ss-c-'+i+'">'+(e.monthClosed||0)+'</strong> คัน</div><button class="btn btn-out btn-xs" onclick="openDealSearchModal(\''+safe+'\')">+ จบ</button></td>'
+      +'<td class="ss-deal-cell"><div class="ss-deal-count">ปล่อย <strong id="ss-r-'+i+'">'+(e.monthReleased||0)+'</strong> / หลุด <strong id="ss-l-'+i+'">'+(e.monthLost||0)+'</strong></div><button class="btn btn-out btn-xs" onclick="openDealResolveModal(\''+safe+'\')">ปล่อย / หลุด</button></td>'
+      +'<td class="ss-pending-display"><strong id="ss-p-'+i+'">'+(e.pending||0)+'</strong></td>'
       +'</tr>';
   });
   body.innerHTML=html;
@@ -4239,6 +4241,191 @@ var ddCurrentName='';
 var ddSearchTimer=null;
 var ddEditRowIndex=null; // null = กำลังสร้าง "จบ" ใหม่ | ไม่ null = กำลังเปลี่ยนรถของดีลที่รอผลอยู่ (rowIndex นั้น)
 
+// ===== state ของดีลฝั่งหน้าเว็บ (ใช้ทำ optimistic UI) =====
+var ssPendingDeals=[];     // ดีลรอผลทุกคน [{rowIndex,name,date,branch,brand,model,plate,changed}]
+var ssPendingReady=false;
+var ssInflight=0;          // จำนวนคำขอบันทึกที่ยังไม่เสร็จ
+var ssMut=0;               // นับครั้งที่แก้ state ในเครื่อง (กันข้อมูลจาก server เก่ากว่ามาทับ)
+var ssRefreshTimer=null;
+
+async function loadAllPendingDeals(){
+  var m=ssMut;
+  try{
+    var res=await apiGet('getAllPendingDeals',{},{retries:0,timeout:25000});
+    if(res&&res.success&&m===ssMut&&ssInflight===0){
+      ssPendingDeals=res.deals||[];
+      ssPendingReady=true;
+      return true;
+    }
+  }catch(e){}
+  return false;
+}
+
+/** ซิงก์เบื้องหลังหลังเงียบไป 5 วินาที (ไม่บล็อกการใช้งาน) */
+function scheduleSsRefresh(){
+  clearTimeout(ssRefreshTimer);
+  ssRefreshTimer=setTimeout(function(){
+    if(ssInflight>0){scheduleSsRefresh();return;}
+    loadSalesStatsDashboard();
+    loadAllPendingDeals();
+  },5000);
+}
+
+/** อัปเดตตัวเลขของพนักงานคนนั้นบนหน้าจอทันที โดยไม่ rebuild ตาราง (ช่องเบอร์ที่พิมพ์ค้างไว้ไม่หาย) */
+function ssBumpEntry(name,d){
+  var i=ssCurrentEntries.findIndex(function(e){return e.name===name;});
+  if(i<0)return;
+  var e=ssCurrentEntries[i];
+  e.monthClosed=Math.max(0,(e.monthClosed||0)+(d.closed||0));
+  e.monthReleased=Math.max(0,(e.monthReleased||0)+(d.released||0));
+  e.monthLost=Math.max(0,(e.monthLost||0)+(d.lost||0));
+  e.pending=Math.max(0,(e.pending||0)+(d.pending||0));
+  var map={c:e.monthClosed,r:e.monthReleased,l:e.monthLost,p:e.pending};
+  Object.keys(map).forEach(function(k){
+    var el=document.getElementById('ss-'+k+'-'+i);
+    if(el)el.textContent=map[k];
+  });
+  ssMut++;
+}
+
+function renderPendingForName(name){
+  renderPendingDealsList(ssPendingDeals.filter(function(d){return d.name===name;}));
+}
+
+// ----- ค้นหารถ: ค้นในเครื่อง ไม่ยิง server -----
+function onDealSearchInput(){
+  var q=document.getElementById('dd-search-q').value.trim();
+  var resultsEl=document.getElementById('dd-search-results');
+  if(!q){resultsEl.innerHTML='<div class="empty" style="padding:20px 0;">พิมพ์เพื่อค้นหารถในสต๊อก</div>';return;}
+  if(!allCars.length){resultsEl.innerHTML='<div class="empty" style="padding:20px 0;">ข้อมูลสต๊อกยังโหลดไม่เสร็จ รอสักครู่แล้วลองใหม่</div>';return;}
+  var chunks=toQueryChunks(q);
+  var out=[];
+  for(var i=0;i<allCars.length&&out.length<15;i++){
+    var c=allCars[i];
+    var plate=String(c[COL.plate]||'').trim();
+    if(!plate)continue;
+    var text=String(c[COL.brand]||'')+String(c[COL.model]||'')+plate;
+    if(!matchesQuery(text,chunks))continue;
+    out.push({
+      branch:c['_sheet']||'', brand:String(c[COL.brand]||''), model:String(c[COL.model]||''),
+      year:String(c[COL.year]||''), color:String(c[COL.color]||''), plate:plate,
+      reservedBy:ssPendingDeals.filter(function(d){return String(d.plate||'').trim()===plate;})
+                  .map(function(d){return {name:d.name,date:d.date};})
+    });
+  }
+  renderDealSearchResults(out);
+}
+
+// ----- เลือกรถ: บันทึกแบบ optimistic -----
+async function selectDealCar(idx){
+  var cars=JSON.parse(document.getElementById('dd-search-results').getAttribute('data-cars')||'[]');
+  var c=cars[idx];
+  if(!c)return;
+  if(c.reservedBy&&c.reservedBy.length){
+    var names=c.reservedBy.map(function(r){return r.name+(r.date?' ('+r.date+')':'');}).join(', ');
+    if(!confirm('รถคันนี้ ('+(c.plate||'')+') มีคนจองไว้แล้ว: '+names+'\n\nยืนยันจะบันทึกซ้ำคันนี้ใช่ไหม? (เผื่อกันไว้เป็นตัวเลือกสำรอง)'))return;
+  }
+  var dateStr=safeDateFromInput('ss-date');
+  var name=ddCurrentName;
+
+  // --- โหมดเปลี่ยนรถของดีลที่รอผลอยู่ ---
+  if(ddEditRowIndex){
+    var rowIdx=ddEditRowIndex; ddEditRowIndex=null;
+    var deal=ssPendingDeals.find(function(x){return x.rowIndex===rowIdx;});
+    var backup=deal?Object.assign({},deal):null;
+    if(deal){deal.branch=c.branch;deal.brand=c.brand;deal.model=c.model;deal.plate=c.plate;deal.changed=true;ssMut++;}
+    closeMo('modal-deal-search');
+    openMo('modal-deal-resolve');
+    renderPendingForName(name);
+    showToast('✅ เปลี่ยนรถเป็น '+c.plate,'s');
+    ssInflight++;
+    var r1=await apiPost({action:'changeDealCar',rowIndex:rowIdx,branch:c.branch,brand:c.brand,model:c.model,plate:c.plate,date:dateStr});
+    ssInflight--;
+    if(!r1||r1.success===false){
+      if(deal&&backup){Object.assign(deal,backup);ssMut++;}
+      if(ddCurrentName===name)renderPendingForName(name);
+      showToast('⚠️ เปลี่ยนรถไม่สำเร็จ (คืนค่าเดิมแล้ว): '+((r1&&r1.error)||''),'e');
+    }
+    scheduleSsRefresh();
+    return;
+  }
+
+  // --- โหมดสร้าง "จบ" ใหม่ ---
+  var tmpId=-Date.now(); // ติดลบ = ยังรอ server ยืนยัน
+  var newDeal={rowIndex:tmpId,name:name,date:dateStr,branch:c.branch,brand:c.brand,model:c.model,plate:c.plate,changed:false};
+  ssPendingDeals.push(newDeal);
+  ssBumpEntry(name,{closed:1,pending:1});
+  closeMo('modal-deal-search');
+  showToast('✅ บันทึก "จบ": '+c.plate,'s');
+
+  ssInflight++;
+  var res=await apiPost({action:'saveDeal',name:name,branch:c.branch,brand:c.brand,model:c.model,plate:c.plate,date:dateStr});
+  ssInflight--;
+  if(res&&res.success!==false){
+    newDeal.rowIndex=res.rowIndex||tmpId; // ได้เลขแถวจริงแล้ว
+    ssMut++;
+    scheduleSsRefresh();
+  }else{
+    var p=ssPendingDeals.indexOf(newDeal);
+    if(p>=0)ssPendingDeals.splice(p,1);
+    ssBumpEntry(name,{closed:-1,pending:-1});
+    showToast('⚠️ บันทึก "จบ" '+c.plate+' ไม่สำเร็จ (ยกเลิกให้แล้ว): '+((res&&res.error)||''),'e');
+  }
+}
+
+// ----- ปล่อย/หลุด: แสดงจากแคชทันที -----
+function openDealResolveModal(name){
+  ddCurrentName=name;
+  document.getElementById('dr-resolve-name').textContent=name;
+  openMo('modal-deal-resolve');
+  if(ssPendingReady)renderPendingForName(name);
+  else document.getElementById('dd-resolve-list').innerHTML='<div class="loading"><div class="spinner"></div></div>';
+  if(ssInflight===0){
+    loadAllPendingDeals().then(function(ok){
+      if(ok&&ddCurrentName===name&&document.getElementById('modal-deal-resolve').classList.contains('open'))renderPendingForName(name);
+    });
+  }
+}
+
+async function resolveDealCar(rowIndex,status){
+  if(rowIndex<0){showToast('รายการนี้กำลังบันทึกอยู่ รอสักครู่แล้วกดใหม่','e');return;}
+  var pos=ssPendingDeals.findIndex(function(x){return x.rowIndex===rowIndex;});
+  if(pos<0)return;
+  var deal=ssPendingDeals.splice(pos,1)[0];
+  var isRel=(status==='ปล่อย');
+  var delta={pending:-1,released:isRel?1:0,lost:isRel?0:1};
+  ssBumpEntry(deal.name,delta);
+  renderPendingForName(deal.name);
+  showToast('✅ '+deal.plate+' → '+status,'s');
+
+  ssInflight++;
+  var res=await apiPost({action:'resolveDeal',rowIndex:rowIndex,status:status,date:safeDateFromInput('ss-date')});
+  ssInflight--;
+  if(res&&res.success!==false){
+    scheduleSsRefresh();
+  }else if(res&&(res.code===409||String(res.error||'').indexOf('อัปเดตไปแล้ว')!==-1)){
+    showToast('ℹ️ รายการนี้มีคนปิดผลไปแล้ว กำลังซิงก์ข้อมูล','e');
+    ssBumpEntry(deal.name,{pending:1,released:isRel?-1:0,lost:isRel?0:-1}); // ตัวเลขจริงจะมาจากการซิงก์
+    scheduleSsRefresh(); loadSalesStatsForm();
+  }else{
+    ssPendingDeals.splice(pos,0,deal);
+    ssBumpEntry(deal.name,{pending:1,released:isRel?-1:0,lost:isRel?0:-1});
+    if(ddCurrentName===deal.name)renderPendingForName(deal.name);
+    showToast('⚠️ บันทึก "'+status+'" '+deal.plate+' ไม่สำเร็จ (คืนรายการแล้ว): '+((res&&res.error)||''),'e');
+  }
+}
+
+function openChangeCarModal(rowIndex){
+  if(rowIndex<0){showToast('รายการนี้กำลังบันทึกอยู่ รอสักครู่แล้วกดใหม่','e');return;}
+  ddEditRowIndex=rowIndex;
+  document.getElementById('dd-search-name').textContent='เปลี่ยนรถ — '+ddCurrentName;
+  document.getElementById('dd-search-q').value='';
+  document.getElementById('dd-search-results').innerHTML='<div class="empty" style="padding:20px 0;">พิมพ์เพื่อค้นหารถคันใหม่ที่ลูกค้าจะเปลี่ยนไป</div>';
+  closeMo('modal-deal-resolve');
+  openMo('modal-deal-search');
+  setTimeout(function(){document.getElementById('dd-search-q').focus();},100);
+}
+
 function openDealSearchModal(name){
   ddCurrentName=name;
   ddEditRowIndex=null;
@@ -4249,34 +4436,7 @@ function openDealSearchModal(name){
   setTimeout(function(){document.getElementById('dd-search-q').focus();},100);
 }
 
-function openChangeCarModal(rowIndex){
-  ddEditRowIndex=rowIndex;
-  document.getElementById('dd-search-name').textContent='เปลี่ยนรถ — '+ddCurrentName;
-  document.getElementById('dd-search-q').value='';
-  document.getElementById('dd-search-results').innerHTML='<div class="empty" style="padding:20px 0;">พิมพ์เพื่อค้นหารถคันใหม่ที่ลูกค้าจะเปลี่ยนไป</div>';
-  closeMo('modal-deal-resolve');
-  openMo('modal-deal-search');
-  setTimeout(function(){document.getElementById('dd-search-q').focus();},100);
-}
 
-function onDealSearchInput(){
-  clearTimeout(ddSearchTimer);
-  var q=document.getElementById('dd-search-q').value.trim();
-  var resultsEl=document.getElementById('dd-search-results');
-  if(!q){resultsEl.innerHTML='<div class="empty" style="padding:20px 0;">พิมพ์เพื่อค้นหารถในสต๊อก</div>';return;}
-  resultsEl.innerHTML='<div class="loading"><div class="spinner"></div></div>';
-  ddSearchTimer=setTimeout(async function(){
-    try{
-      var res=await apiGet('searchCarsForDeal',{query:q});
-      if(!res||res.success===false)throw new Error((res&&res.error)||'ค้นหาไม่สำเร็จ');
-      // กันผลค้นหาเก่าที่ตอบช้ากลับมาทับผลของคำค้นล่าสุด
-      if(document.getElementById('dd-search-q').value.trim()!==q)return;
-      renderDealSearchResults(res.cars||[]);
-    }catch(e){
-      resultsEl.innerHTML='<div class="empty">❌ '+e.message+'</div>';
-    }
-  },300);
-}
 
 function renderDealSearchResults(cars){
   var el=document.getElementById('dd-search-results');
@@ -4300,57 +4460,8 @@ function renderDealSearchResults(cars){
   el.setAttribute('data-cars',JSON.stringify(cars));
 }
 
-async function selectDealCar(idx){
-  var cars=JSON.parse(document.getElementById('dd-search-results').getAttribute('data-cars')||'[]');
-  var c=cars[idx];
-  if(!c)return;
-  if(c.reservedBy&&c.reservedBy.length){
-    var names=c.reservedBy.map(function(r){return r.name+(r.date?' ('+r.date+')':'');}).join(', ');
-    if(!confirm('รถคันนี้ ('+(c.plate||'')+') มีคนจองไว้แล้ว: '+names+'\n\nยืนยันจะบันทึกซ้ำคันนี้ใช่ไหม? (เผื่อกันไว้เป็นตัวเลือกสำรอง)'))return;
-  }
-  var dateStr=safeDateFromInput('ss-date');
-  try{
-    if(ddEditRowIndex){
-      // โหมดเปลี่ยนรถของดีลที่รอผลอยู่ — ไม่กระทบยอดจบ/ปล่อย/หลุด แค่อัปเดตรถในรายการเดิม
-      var res=await apiPost({action:'changeDealCar',rowIndex:ddEditRowIndex,branch:c.branch,brand:c.brand,model:c.model,plate:c.plate,date:dateStr});
-      if(!res||res.success===false)throw new Error((res&&res.error)||'เปลี่ยนรถไม่สำเร็จ');
-      showToast('✅ เปลี่ยนรถสำเร็จ: '+c.plate,'s');
-      ddEditRowIndex=null;
-      closeMo('modal-deal-search');
-      openMo('modal-deal-resolve');
-      loadPendingDealsList();
-    }else{
-      // โหมดสร้าง "จบ" ใหม่
-      var res2=await apiPost({action:'saveDeal',name:ddCurrentName,branch:c.branch,brand:c.brand,model:c.model,plate:c.plate,date:dateStr});
-      if(!res2||res2.success===false)throw new Error((res2&&res2.error)||'บันทึกไม่สำเร็จ');
-      showToast('✅ บันทึก "จบ" สำเร็จ: '+c.plate,'s');
-      closeMo('modal-deal-search');
-    }
-    loadSalesStatsForm();
-    loadSalesStatsDashboard();
-  }catch(e){
-    showToast('⚠️ '+e.message,'e');
-  }
-}
 
-function openDealResolveModal(name){
-  ddCurrentName=name;
-  document.getElementById('dr-resolve-name').textContent=name;
-  openMo('modal-deal-resolve');
-  loadPendingDealsList();
-}
 
-async function loadPendingDealsList(){
-  var el=document.getElementById('dd-resolve-list');
-  el.innerHTML='<div class="loading"><div class="spinner"></div></div>';
-  try{
-    var res=await apiGet('getPendingDeals',{name:ddCurrentName});
-    if(!res||res.success===false)throw new Error((res&&res.error)||'โหลดไม่สำเร็จ');
-    renderPendingDealsList(res.deals||[]);
-  }catch(e){
-    el.innerHTML='<div class="empty">❌ '+e.message+'</div>';
-  }
-}
 
 function renderPendingDealsList(deals){
   var el=document.getElementById('dd-resolve-list');
@@ -4370,19 +4481,6 @@ function renderPendingDealsList(deals){
   el.innerHTML=html;
 }
 
-async function resolveDealCar(rowIndex,status){
-  try{
-    var res=await apiPost({action:'resolveDeal',rowIndex:rowIndex,status:status,date:safeDateFromInput('ss-date')});
-    if(!res||res.success===false)throw new Error((res&&res.error)||'อัปเดตไม่สำเร็จ');
-    showToast('✅ บันทึก "'+status+'" สำเร็จ','s');
-    loadPendingDealsList();
-    loadSalesStatsForm();
-    loadSalesStatsDashboard();
-  }catch(e){
-    showToast('⚠️ ไม่สำเร็จ: '+e.message,'e');
-    if(String(e.message).indexOf('409')!==-1||String(e.message).indexOf('อัปเดตไปแล้ว')!==-1)loadPendingDealsList();
-  }
-}
 </script>
 </body>
 </html>
