@@ -1053,6 +1053,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--black);}
       <div class="form-2col">
         <div class="fg"><label>ลิงก์ one2car</label><input type="text" id="ac-one2car" placeholder="https://..."></div>
         <div class="fg"><label>ลิงก์ 54niwat</label><input type="text" id="ac-niwat" placeholder="https://..."></div>
+        <div class="fg" style="grid-column:1/-1;"><label>ลิงก์รายงานตรวจสภาพ (Inspection O2C)</label><input type="text" id="ac-inspection" placeholder="https://drive.google.com/..."></div>
       </div>
     </div>
     <div class="mf">
@@ -1136,7 +1137,7 @@ const COL = {
   gear:'เกียร์', fuel:'เชื้อเพลิง', plate:'ทะเบียน', price:'Price',
   bookService:'Book Sevice', manual:'คู่มือ', spareKey:'กุญแจสำรอง',
   mileFirst:'ไมล์แรกเข้า', mileCenter:'ไมล์ศูนย์', mileLast:'เลขไมล์xxx', remark:'หมายเหตุ',
-  one2car:'one2car', siteUrl:'54niwat', soldDate:'วันที่ออก', carStatus:'สถานะรถ',
+  one2car:'one2car', siteUrl:'54niwat', soldDate:'วันที่ออก', carStatus:'สถานะรถ', inspection:'Inspection O2C',
 };
 const COLORS=['#C0392B','#1D4ED8','#1A6B4A','#D97706','#6D28D9','#0891B2','#BE185D','#059669','#7C3AED','#0369A1'];
 const BRANCH_COLORS={'ราชพฤกษ์':'#FDE8E8','กัลปพฤกษ์':'#DBEAFE','บางใหญ่':'#E6F4EE'};
@@ -2324,7 +2325,7 @@ function renderSalesList(cars){
       +'<td>'+String(car[COL.model]||'')+'</td>'
       +'<td class="mono">'+String(car[COL.year]||'—')+'</td>'
       +'<td>'+String(car[COL.color]||'—')+' / '+String(car[COL.gear]||'—')+'</td>'
-      +'<td class="mono">'+String(car[COL.plate]||'—')+'</td>'
+      +'<td class="mono">'+String(car[COL.plate]||'—')+inspMark(car)+'</td>'
       +'<td class="mono">'+mileDisplayHtml(car)+'</td>'
       +'<td>'+branchBadge(car['_sheet'])+'</td>'
       +'<td>'+priceDisplay(car[COL.price])+'</td>'
@@ -2395,7 +2396,7 @@ function buildCarCard(car,idx){
       +'<div class="car-card-title">'+String(brand)+' '+String(model)+'</div>'
       +'<div class="car-card-sub">ปี '+String(car[COL.year]||'—')+' • '+String(car[COL.color]||'—')+' • '+String(plate)+'</div>'
       +'<div class="car-card-price">'+priceDisplay(car[COL.price])+'</div>'
-      +'<div class="car-card-badges">'+branchBadge(car['_sheet'])+'</div>'
+      +'<div class="car-card-badges">'+branchBadge(car['_sheet'])+(hasInspection(car)?'<span class="bb" style="background:var(--green-light);color:var(--green);">📋 มีรายงาน</span>':'')+'</div>'
     +'</div></div>';
 }
 
@@ -2515,7 +2516,7 @@ function renderAdminList(cars){
       +'<td class="mono">'+String(c[COL.year]||'—')+'</td>'
       +'<td>'+String(c[COL.color]||'—')+'</td>'
       +'<td>'+String(c[COL.gear]||'—')+'</td>'
-      +'<td class="mono">'+String(c[COL.plate]||'—')+'</td>'
+      +'<td class="mono">'+String(c[COL.plate]||'—')+inspMark(c)+'</td>'
       +'<td class="mono">'+mileDisplayHtml(c)+'</td>'
       +'<td>'+branchBadge(c['_sheet'])+'</td>'
       +'<td>'+priceDisplay(c[COL.price])+'</td>'
@@ -2603,6 +2604,8 @@ function showDetail(idx){
   } else if(rem&&String(rem).trim()&&String(rem).trim()!=='-'){
     html+='<div style="background:var(--amber-light);border-radius:var(--r);padding:8px 12px;font-size:12px;color:#92400e;margin-bottom:10px;">📝 '+rem+'</div>';
   }
+  var inspectUrl=String(car[COL.inspection]||'').trim();
+  if(inspectUrl.indexOf('https://')===0)html+='<a href="'+inspectUrl+'" target="_blank" rel="noopener" class="link-btn lk2" style="margin-bottom:8px;background:var(--green);">📋 ดูรายงานตรวจสภาพ (Inspection O2C)</a>';
   html+='<div class="link-row">';
   if(photo&&photo.indexOf('http')===0)html+='<a href="'+photo+'" target="_blank" class="link-btn lk1">🔗 one2car</a>';
   if(niwat&&niwat.indexOf('http')===0)html+='<a href="'+niwat+'" target="_blank" class="link-btn lk2">🔗 54niwat.com</a>';
@@ -3008,7 +3011,7 @@ function openAddCarModal(){
   branchSel.disabled=false;
   branchSel.innerHTML=branches.map(function(b){return'<option value="'+b+'">'+b+'</option>';}).join('');
   document.getElementById('ac-date').value=todayISO();
-  ['ac-brand','ac-model','ac-year','ac-color','ac-gear','ac-fuel','ac-plate','ac-price','ac-mile-first','ac-mile-center','ac-mile-last','ac-remark','ac-one2car','ac-niwat'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+  ['ac-brand','ac-model','ac-year','ac-color','ac-gear','ac-fuel','ac-plate','ac-price','ac-mile-first','ac-mile-center','ac-mile-last','ac-remark','ac-one2car','ac-niwat','ac-inspection'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
   ['ac-book','ac-manual','ac-key'].forEach(function(id){var el=document.getElementById(id);if(el)el.checked=false;});
   openMo('modal-add-car');
   setTimeout(function(){var el=document.getElementById('ac-brand');if(el)el.focus();},100);
@@ -3042,6 +3045,7 @@ function openEditCarModal(idx){
   document.getElementById('ac-remark').value=(car[COL.remark]&&String(car[COL.remark]).trim()!=='-')?car[COL.remark]:'';
   document.getElementById('ac-one2car').value=car[COL.one2car]||'';
   document.getElementById('ac-niwat').value=car[COL.siteUrl]||'';
+  document.getElementById('ac-inspection').value=car[COL.inspection]||'';
   openMo('modal-add-car');
 }
 
@@ -3071,7 +3075,8 @@ async function saveAddCarModal(){
     spareKey:document.getElementById('ac-key').checked?'มี':'ไม่มี',
     remark:document.getElementById('ac-remark').value.trim(),
     one2car:document.getElementById('ac-one2car').value.trim(),
-    siteUrl:document.getElementById('ac-niwat').value.trim()
+    siteUrl:document.getElementById('ac-niwat').value.trim(),
+    inspection:document.getElementById('ac-inspection').value.trim()
   };
   try{
     var res;
@@ -3166,6 +3171,8 @@ async function performUndoMarkSold(){
 
 function drow(l,v){return'<div class="drow"><div class="drow-lbl">'+l+'</div><div class="drow-val">'+(v||'—')+'</div></div>';}
 function drowInput(l,id,v){return'<div class="drow"><div class="drow-lbl">'+l+'</div><input type="text" id="'+id+'" value="'+esc(v)+'" style="width:100%;padding:2px 0;border:none;border-bottom:1.5px solid var(--gray-300);font-size:13px;font-weight:500;background:transparent;"></div>';}
+function hasInspection(c){return String(c[COL.inspection]||'').trim().indexOf('https://')===0;}
+function inspMark(c){return hasInspection(c)?' <span title="มีรายงานตรวจสภาพ">📋</span>':'';}
 function equipBox(l,v){var has=v&&String(v).trim()&&String(v).trim()!=='-'&&String(v).toUpperCase()!=='FALSE'&&String(v).toUpperCase()!=='ไม่มี';return'<div class="equip-box '+(has?'has':'no')+'"><div>'+(has?'✅':'❌')+'</div><div class="equip-lbl">'+l+'</div></div>';}
 
 // ===== DASHBOARD =====
