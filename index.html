@@ -446,6 +446,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--black);}
             <div class="filter-group-label">เกียร์</div>
             <select id="sf-gear" onchange="filterSales()"><option value="">ทั้งหมด</option></select>
           </div>
+          <div class="filter-group">
+            <div class="filter-group-label">รายงานตรวจสภาพ</div>
+            <select id="sf-insp" onchange="filterSales()"><option value="">ทั้งหมด</option><option value="has">📋 มีรายงาน O2C</option><option value="none">ยังไม่มีรายงาน</option></select>
+          </div>
           <div class="filter-divider"></div>
           <div class="filter-group">
             <div class="filter-group-label">เรียงลำดับ</div>
@@ -657,6 +661,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--black);}
           <div class="filter-group">
             <div class="filter-group-label">เกียร์</div>
             <select id="af-gear" onchange="filterAdmin()"><option value="">ทั้งหมด</option></select>
+          </div>
+          <div class="filter-group">
+            <div class="filter-group-label">รายงานตรวจสภาพ</div>
+            <select id="af-insp" onchange="filterAdmin()"><option value="">ทั้งหมด</option><option value="has">📋 มีรายงาน O2C</option><option value="none">ยังไม่มีรายงาน</option></select>
           </div>
           <div class="filter-divider"></div>
           <div class="filter-group">
@@ -2208,6 +2216,7 @@ function filterSales(){
   var year=document.getElementById('sf-year').value;
   var color=document.getElementById('sf-color').value;
   var gear=document.getElementById('sf-gear').value;
+  var insp=document.getElementById('sf-insp').value;
   var res=allCars.filter(function(c){
     if(sfBranch&&c['_sheet']!==sfBranch)return false;
     if(qRaw.trim()){var s=(c[COL.brand]||'')+' '+(c[COL.model]||'')+' '+(c[COL.plate]||'')+' '+(c[COL.color]||'')+' '+(c[COL.mileFirst]||'');if(!matchesQuerySmart(s,qRaw))return false;}
@@ -2216,6 +2225,8 @@ function filterSales(){
     if(year&&String(c[COL.year])!==year)return false;
     if(color&&c[COL.color]!==color)return false;
     if(gear&&String(c[COL.gear])!==gear)return false;
+    if(insp==='has'&&!hasInspection(c))return false;
+    if(insp==='none'&&hasInspection(c))return false;
     return true;
   });
   filteredCars=applySort(res,sfSort);
@@ -2224,7 +2235,7 @@ function filterSales(){
 }
 function resetSF(){
   sfBranch='';sfSort='';
-  ['sf-q','sf-brand','sf-model','sf-year','sf-color','sf-gear','sf-branch-select','sf-sort-select'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+  ['sf-q','sf-brand','sf-model','sf-year','sf-color','sf-gear','sf-insp','sf-branch-select','sf-sort-select'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
   filterSales();
 }
 
@@ -2236,6 +2247,7 @@ function filterAdmin(){
   var year=document.getElementById('af-year').value;
   var color=document.getElementById('af-color').value;
   var gear=document.getElementById('af-gear').value;
+  var insp=document.getElementById('af-insp').value;
   var res=allCars.filter(function(c){
     if(afBranch&&c['_sheet']!==afBranch)return false;
     if(qRaw.trim()){var s=(c[COL.brand]||'')+' '+(c[COL.model]||'')+' '+(c[COL.plate]||'')+' '+(c[COL.color]||'');if(!matchesQuerySmart(s,qRaw))return false;}
@@ -2244,6 +2256,8 @@ function filterAdmin(){
     if(year&&String(c[COL.year])!==year)return false;
     if(color&&c[COL.color]!==color)return false;
     if(gear&&String(c[COL.gear])!==gear)return false;
+    if(insp==='has'&&!hasInspection(c))return false;
+    if(insp==='none'&&hasInspection(c))return false;
     return true;
   });
   adminFiltered=applySort(res,afSort);
@@ -2252,7 +2266,7 @@ function filterAdmin(){
 }
 function resetAF(){
   afBranch='';afSort='';
-  ['af-q','af-brand','af-model','af-year','af-color','af-gear','af-branch-select','af-sort-select'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+  ['af-q','af-brand','af-model','af-year','af-color','af-gear','af-insp','af-branch-select','af-sort-select'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
   filterAdmin();
 }
 
