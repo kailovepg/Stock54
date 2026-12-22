@@ -1145,7 +1145,7 @@ const COL = {
   gear:'เกียร์', fuel:'เชื้อเพลิง', plate:'ทะเบียน', price:'Price',
   bookService:'Book Sevice', manual:'คู่มือ', spareKey:'กุญแจสำรอง',
   mileFirst:'ไมล์แรกเข้า', mileCenter:'ไมล์ศูนย์', mileLast:'เลขไมล์xxx', remark:'หมายเหตุ',
-  one2car:'one2car', siteUrl:'54niwat', soldDate:'วันที่ออก', carStatus:'สถานะรถ', inspection:'Inspection O2C',
+  one2car:'one2car', siteUrl:'54niwat', soldDate:'วันที่ออก', carStatus:'สถานะรถ', inspection:'Inspection O2C', grade:'เกรดดาว', inspectDate:'วันที่ตรวจ',
 };
 const COLORS=['#C0392B','#1D4ED8','#1A6B4A','#D97706','#6D28D9','#0891B2','#BE185D','#059669','#7C3AED','#0369A1'];
 const BRANCH_COLORS={'ราชพฤกษ์':'#FDE8E8','กัลปพฤกษ์':'#DBEAFE','บางใหญ่':'#E6F4EE'};
@@ -2410,7 +2410,7 @@ function buildCarCard(car,idx){
       +'<div class="car-card-title">'+String(brand)+' '+String(model)+'</div>'
       +'<div class="car-card-sub">ปี '+String(car[COL.year]||'—')+' • '+String(car[COL.color]||'—')+' • '+String(plate)+'</div>'
       +'<div class="car-card-price">'+priceDisplay(car[COL.price])+'</div>'
-      +'<div class="car-card-badges">'+branchBadge(car['_sheet'])+(hasInspection(car)?'<span class="bb" style="background:var(--green-light);color:var(--green);">📋 มีรายงาน</span>':'')+'</div>'
+      +'<div class="car-card-badges">'+branchBadge(car['_sheet'])+(hasInspection(car)?'<span class="bb" style="background:var(--green-light);color:var(--green);">📋 มีรายงาน'+gradeStars(car)+'</span>':'')+'</div>'
     +'</div></div>';
 }
 
@@ -2619,7 +2619,7 @@ function showDetail(idx){
     html+='<div style="background:var(--amber-light);border-radius:var(--r);padding:8px 12px;font-size:12px;color:#92400e;margin-bottom:10px;">📝 '+rem+'</div>';
   }
   var inspectUrl=String(car[COL.inspection]||'').trim();
-  if(inspectUrl.indexOf('https://')===0)html+='<a href="'+inspectUrl+'" target="_blank" rel="noopener" class="link-btn lk2" style="margin-bottom:8px;background:var(--green);">📋 ดูรายงานตรวจสภาพ (Inspection O2C)</a>';
+  if(inspectUrl.indexOf('https://')===0)html+='<a href="'+inspectUrl+'" target="_blank" rel="noopener" class="link-btn lk2" style="margin-bottom:8px;background:var(--green);">📋 ดูรายงานตรวจสภาพ (Inspection O2C)'+(gradeStars(car)?' — เกรด '+gradeStars(car):'')+'</a>';
   html+='<div class="link-row">';
   if(photo&&photo.indexOf('http')===0)html+='<a href="'+photo+'" target="_blank" class="link-btn lk1">🔗 one2car</a>';
   if(niwat&&niwat.indexOf('http')===0)html+='<a href="'+niwat+'" target="_blank" class="link-btn lk2">🔗 54niwat.com</a>';
@@ -3186,7 +3186,8 @@ async function performUndoMarkSold(){
 function drow(l,v){return'<div class="drow"><div class="drow-lbl">'+l+'</div><div class="drow-val">'+(v||'—')+'</div></div>';}
 function drowInput(l,id,v){return'<div class="drow"><div class="drow-lbl">'+l+'</div><input type="text" id="'+id+'" value="'+esc(v)+'" style="width:100%;padding:2px 0;border:none;border-bottom:1.5px solid var(--gray-300);font-size:13px;font-weight:500;background:transparent;"></div>';}
 function hasInspection(c){return String(c[COL.inspection]||'').trim().indexOf('https://')===0;}
-function inspMark(c){return hasInspection(c)?' <span title="มีรายงานตรวจสภาพ">📋</span>':'';}
+function gradeStars(c){var n=parseInt(c[COL.grade],10);return (n>=1&&n<=5)?'⭐'+n:'';}
+function inspMark(c){return hasInspection(c)?' <span title="มีรายงานตรวจสภาพ">📋'+gradeStars(c)+'</span>':'';}
 function equipBox(l,v){var has=v&&String(v).trim()&&String(v).trim()!=='-'&&String(v).toUpperCase()!=='FALSE'&&String(v).toUpperCase()!=='ไม่มี';return'<div class="equip-box '+(has?'has':'no')+'"><div>'+(has?'✅':'❌')+'</div><div class="equip-lbl">'+l+'</div></div>';}
 
 // ===== DASHBOARD =====
@@ -3810,6 +3811,11 @@ function exportCSV(cars,name){
   a.download=(name||'export')+'_'+new Date().toLocaleDateString('th-TH')+'.csv';a.click();
   showToast('Export แล้ว ✅','s');
 }
+function pdfFilterNote(){
+  var el=document.getElementById(isAdminGroup(role)?'af-insp':'sf-insp');
+  var v=el?el.value:'';
+  return v==='has'?' | กรอง: เฉพาะคันที่มีรายงานตรวจสภาพ O2C':(v==='none'?' | กรอง: เฉพาะคันที่ยังไม่มีรายงานตรวจสภาพ':'');
+}
 function exportPDF(cars,title){
   if(!cars||!cars.length){showToast('ไม่มีข้อมูล','e');return;}
   var now=new Date().toLocaleDateString('th-TH',{year:'numeric',month:'long',day:'numeric'});
@@ -3843,7 +3849,7 @@ function exportPDF(cars,title){
       +'<td>'
         +'<div style="font-weight:700;">'+(c[COL.brand]||'')+' '+(c[COL.model]||'')+'</div>'
         +'<div style="font-size:9px;color:#555;">เกียร์: '+(c[COL.gear]||'—')+' | เชื้อเพลิง: '+(c[COL.fuel]||'—')+'</div>'
-        +eqTxt + remTxt
+        +eqTxt + (hasInspection(c)?'<div style="font-size:9px;color:#1A6B4A;">📋 มีรายงานตรวจสภาพ O2C</div>':'') + remTxt
       +'</td>'
       +'<td style="text-align:center;">'+(c[COL.year]||'—')+'</td>'
       +'<td>'+(c[COL.color]||'—')+'</td>'
@@ -3868,7 +3874,7 @@ function exportPDF(cars,title){
     +'@media print{body{padding:5px;}@page{margin:10mm;size:landscape;}}'
     +'</style>'
     +'</head><body>'
-    +'<h1>'+title+'</h1><div class="sub">ข้อมูล ณ วันที่: '+now+' | ทั้งหมด '+cars.length+' คัน</div>'
+    +'<h1>'+title+'</h1><div class="sub">ข้อมูล ณ วันที่: '+now+' | ทั้งหมด '+cars.length+' คัน'+pdfFilterNote()+'</div>'
     +'<table><thead><tr>'
     +'<th style="width:30px;text-align:center;">#</th>'
     +'<th style="width:70px;">วันที่เข้า</th>'
