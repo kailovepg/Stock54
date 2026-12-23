@@ -450,6 +450,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--black);}
             <div class="filter-group-label">รายงานตรวจสภาพ</div>
             <select id="sf-insp" onchange="filterSales()"><option value="">ทั้งหมด</option><option value="has">📋 มีรายงาน O2C</option><option value="none">ยังไม่มีรายงาน</option></select>
           </div>
+          <div class="filter-group">
+            <div class="filter-group-label">เกรดดาว</div>
+            <select id="sf-grade" onchange="filterSales()"><option value="">ทั้งหมด</option><option value="5">⭐5</option><option value="4">⭐4</option><option value="3">⭐3</option><option value="2">⭐2</option><option value="1">⭐1</option><option value="none">ยังไม่มีเกรด</option></select>
+          </div>
           <div class="filter-divider"></div>
           <div class="filter-group">
             <div class="filter-group-label">เรียงลำดับ</div>
@@ -665,6 +669,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--black);}
           <div class="filter-group">
             <div class="filter-group-label">รายงานตรวจสภาพ</div>
             <select id="af-insp" onchange="filterAdmin()"><option value="">ทั้งหมด</option><option value="has">📋 มีรายงาน O2C</option><option value="none">ยังไม่มีรายงาน</option></select>
+          </div>
+          <div class="filter-group">
+            <div class="filter-group-label">เกรดดาว</div>
+            <select id="af-grade" onchange="filterAdmin()"><option value="">ทั้งหมด</option><option value="5">⭐5</option><option value="4">⭐4</option><option value="3">⭐3</option><option value="2">⭐2</option><option value="1">⭐1</option><option value="none">ยังไม่มีเกรด</option></select>
           </div>
           <div class="filter-divider"></div>
           <div class="filter-group">
@@ -2217,6 +2225,7 @@ function filterSales(){
   var color=document.getElementById('sf-color').value;
   var gear=document.getElementById('sf-gear').value;
   var insp=document.getElementById('sf-insp').value;
+  var gr=(document.getElementById('sf-grade')||{}).value||'';
   var res=allCars.filter(function(c){
     if(sfBranch&&c['_sheet']!==sfBranch)return false;
     if(qRaw.trim()){var s=(c[COL.brand]||'')+' '+(c[COL.model]||'')+' '+(c[COL.plate]||'')+' '+(c[COL.color]||'')+' '+(c[COL.mileFirst]||'');if(!matchesQuerySmart(s,qRaw))return false;}
@@ -2227,6 +2236,8 @@ function filterSales(){
     if(gear&&String(c[COL.gear])!==gear)return false;
     if(insp==='has'&&!hasInspection(c))return false;
     if(insp==='none'&&hasInspection(c))return false;
+    if(gr==='none'&&gradeStars(c))return false;
+    if(gr&&gr!=='none'&&gradeStars(c)!=='⭐'+gr)return false;
     return true;
   });
   filteredCars=applySort(res,sfSort);
@@ -2235,7 +2246,7 @@ function filterSales(){
 }
 function resetSF(){
   sfBranch='';sfSort='';
-  ['sf-q','sf-brand','sf-model','sf-year','sf-color','sf-gear','sf-insp','sf-branch-select','sf-sort-select'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+  ['sf-q','sf-brand','sf-model','sf-year','sf-color','sf-gear','sf-insp','sf-grade','sf-branch-select','sf-sort-select'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
   filterSales();
 }
 
@@ -2248,6 +2259,7 @@ function filterAdmin(){
   var color=document.getElementById('af-color').value;
   var gear=document.getElementById('af-gear').value;
   var insp=document.getElementById('af-insp').value;
+  var gr=(document.getElementById('af-grade')||{}).value||'';
   var res=allCars.filter(function(c){
     if(afBranch&&c['_sheet']!==afBranch)return false;
     if(qRaw.trim()){var s=(c[COL.brand]||'')+' '+(c[COL.model]||'')+' '+(c[COL.plate]||'')+' '+(c[COL.color]||'');if(!matchesQuerySmart(s,qRaw))return false;}
@@ -2258,6 +2270,8 @@ function filterAdmin(){
     if(gear&&String(c[COL.gear])!==gear)return false;
     if(insp==='has'&&!hasInspection(c))return false;
     if(insp==='none'&&hasInspection(c))return false;
+    if(gr==='none'&&gradeStars(c))return false;
+    if(gr&&gr!=='none'&&gradeStars(c)!=='⭐'+gr)return false;
     return true;
   });
   adminFiltered=applySort(res,afSort);
@@ -2266,7 +2280,7 @@ function filterAdmin(){
 }
 function resetAF(){
   afBranch='';afSort='';
-  ['af-q','af-brand','af-model','af-year','af-color','af-gear','af-insp','af-branch-select','af-sort-select'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+  ['af-q','af-brand','af-model','af-year','af-color','af-gear','af-insp','af-grade','af-branch-select','af-sort-select'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
   filterAdmin();
 }
 
@@ -2410,7 +2424,7 @@ function buildCarCard(car,idx){
       +'<div class="car-card-title">'+String(brand)+' '+String(model)+'</div>'
       +'<div class="car-card-sub">ปี '+String(car[COL.year]||'—')+' • '+String(car[COL.color]||'—')+' • '+String(plate)+'</div>'
       +'<div class="car-card-price">'+priceDisplay(car[COL.price])+'</div>'
-      +'<div class="car-card-badges">'+branchBadge(car['_sheet'])+(hasInspection(car)?'<span class="bb" style="background:var(--green-light);color:var(--green);">📋 มีรายงาน</span>':'')+'</div>'
+      +'<div class="car-card-badges">'+branchBadge(car['_sheet'])+badgeInsp(car)+'</div>'
     +'</div></div>';
 }
 
@@ -2594,6 +2608,7 @@ function showDetail(idx){
   }
   html+=drow('ทะเบียน',car[COL.plate]||'—')+mileInfo;
   html+=drow('วันที่เข้า',fmtDate(car[COL.date]))+drow('สาขา',car['_sheet']||'—');
+  if(gradeStars(car))html+=drow('เกรดตรวจสภาพ (O2C)',gradeStars(car).replace('⭐','')+' ดาว ⭐');
   html+='</div>';
   if(role==='admin'||role==='ceo'||role==='superadmin'){
     var curStatus=String(car[COL.carStatus]||'ขาย').trim()||'ขาย';
@@ -2619,7 +2634,7 @@ function showDetail(idx){
     html+='<div style="background:var(--amber-light);border-radius:var(--r);padding:8px 12px;font-size:12px;color:#92400e;margin-bottom:10px;">📝 '+rem+'</div>';
   }
   var inspectUrl=String(car[COL.inspection]||'').trim();
-  if(inspectUrl.indexOf('https://')===0)html+='<a href="'+inspectUrl+'" target="_blank" rel="noopener" class="link-btn lk2" style="margin-bottom:8px;background:var(--green);">📋 ดูรายงานตรวจสภาพ (Inspection O2C)</a>';
+  if(inspectUrl.indexOf('https://')===0)html+='<a href="'+inspectUrl+'" target="_blank" rel="noopener" class="link-btn lk2" style="margin-bottom:8px;background:var(--green);">📋 ดูรายงานตรวจสภาพ (Inspection O2C)'+(gradeStars(car)?' — เกรด '+gradeStars(car):'')+'</a>';
   html+='<div class="link-row">';
   if(photo&&photo.indexOf('http')===0)html+='<a href="'+photo+'" target="_blank" class="link-btn lk1">🔗 one2car</a>';
   if(niwat&&niwat.indexOf('http')===0)html+='<a href="'+niwat+'" target="_blank" class="link-btn lk2">🔗 54niwat.com</a>';
@@ -3186,7 +3201,11 @@ async function performUndoMarkSold(){
 function drow(l,v){return'<div class="drow"><div class="drow-lbl">'+l+'</div><div class="drow-val">'+(v||'—')+'</div></div>';}
 function drowInput(l,id,v){return'<div class="drow"><div class="drow-lbl">'+l+'</div><input type="text" id="'+id+'" value="'+esc(v)+'" style="width:100%;padding:2px 0;border:none;border-bottom:1.5px solid var(--gray-300);font-size:13px;font-weight:500;background:transparent;"></div>';}
 function hasInspection(c){return String(c[COL.inspection]||'').trim().indexOf('https://')===0;}
-function inspMark(c){return hasInspection(c)?' <span title="มีรายงานตรวจสภาพ">📋</span>':'';}
+var GRADE_KEYS=['Grades','Grade','เกรด','เกรดดาว'];
+function gradeVal(c){for(var k in c){if(GRADE_KEYS.indexOf(String(k).trim())!==-1&&c[k]!==''&&c[k]!=null)return c[k];}return '';}
+function gradeStars(c){var v=String(gradeVal(c)),m=v.match(/[1-5]/);if(m)return '⭐'+m[0];var s=(v.match(/⭐|★/g)||[]).length;return (s>=1&&s<=5)?'⭐'+s:'';}
+function badgeInsp(c){var g=gradeStars(c);if(!hasInspection(c)&&!g)return '';return '<span class="bb" style="background:var(--green-light);color:var(--green);">'+(hasInspection(c)?'📋 มีรายงาน':'ตรวจสภาพ O2C')+(g?' '+g:'')+'</span>';}
+function inspMark(c){var g=gradeStars(c);return hasInspection(c)?' <span title="มีรายงานตรวจสภาพ">📋'+g+'</span>':(g?' <span title="เกรดตรวจสภาพ O2C">'+g+'</span>':'');}
 function equipBox(l,v){var has=v&&String(v).trim()&&String(v).trim()!=='-'&&String(v).toUpperCase()!=='FALSE'&&String(v).toUpperCase()!=='ไม่มี';return'<div class="equip-box '+(has?'has':'no')+'"><div>'+(has?'✅':'❌')+'</div><div class="equip-lbl">'+l+'</div></div>';}
 
 // ===== DASHBOARD =====
