@@ -1569,9 +1569,11 @@ async function apiGet(action,params,opts){
       var controller=new AbortController();
       var tid=setTimeout(function(){controller.abort();},timeoutMs);
       try{
+        var t0=Date.now();
         var res=await fetch(url,{signal:controller.signal});
         var text=await res.text();
         clearTimeout(tid);
+        console.log('[API] '+action+' '+((Date.now()-t0)/1000).toFixed(1)+'s');
         var data;
         try{data=JSON.parse(text);}
         catch(pe){console.error('JSON parse error for action='+action+':',text.substring(0,300));throw new Error('API ตอบกลับข้อมูลไม่ถูกต้อง ('+action+'): '+text.substring(0,80));}
@@ -1821,11 +1823,17 @@ async function loadAdminData(opts){
     else if(aStats)aStats.innerHTML='<div class="loading"><div class="spinner"></div>กำลังโหลดข้อมูล...</div>';
   }
   try{
+    var pCars=apiGet('getCars',{role:'admin'}), pSold=apiGet('getSoldCars');
+    if(!hadData){
+      Promise.all([pCars,pSold]).then(function(r){
+        if(!r[0]||!Array.isArray(r[0].cars)||!r[1]||!Array.isArray(r[1].cars))return;
+        applyAdminData({cars:r[0].cars,sold:r[1].cars,dash:{},settings:settings,branches:deriveBranches(null,settings,r[0].cars,r[1].cars)});
+      }).catch(function(e){console.warn('early render:',e);});
+    }
     var settled=await Promise.allSettled([
-      apiGet('getCars',{role:'admin'}),
-      apiGet('getSoldCars'),
-      apiGet('getSettings'),
-      softTimeout(apiGet('getDashboard',{},{retries:0,timeout:20000}),6000) // ข้อมูลรอง: ไม่ให้หน่วงหน้าหลัก
+      pCars,
+      pSold,
+      apiGet('getSettings') // ข้อมูลรอง: ไม่ให้หน่วงหน้าหลัก
     ]);
     var cd=settledValue(settled[0]), sd=settledValue(settled[1]), st=settledValue(settled[2]), dd=settledValue(settled[3]);
     var carsOk=!!(cd&&Array.isArray(cd.cars)), soldOk=!!(sd&&Array.isArray(sd.cars));
@@ -1870,14 +1878,27 @@ var alertsData = null;
 async function loadAlerts(){
   var box=document.getElementById('alert-cards');
   if(!box)return;
+  var key=DATA_CACHE_PREFIX+role+'_alerts', cached=null;
+  try{cached=JSON.parse(localStorage.getItem(key));}catch(e){}
+  if(cached&&cached.d){
+    alertsData=cached.d;
+    renderAlertCards(cached.d);
+    box.style.opacity='.6';
+    box.title='กำลังอัปเดต (ข้อมูลเมื่อ '+fmtSyncTime(cached.t)+')';
+  }
   try{
     var res=await apiGet('getAlerts',{});
     if(!res||res.success===false)throw new Error((res&&res.error)||'โหลดไม่สำเร็จ');
     alertsData=res;
     renderAlertCards(res);
+    box.title='';
+    try{localStorage.setItem(key,JSON.stringify({t:Date.now(),d:res}));}catch(e){}
   }catch(e){
     console.error('loadAlerts error:',e);
-    box.innerHTML='<div class="alert-card loading-alert" style="cursor:pointer;" onclick="loadAlerts()">⚠️ โหลดการแจ้งเตือนไม่ได้: '+e.message+' (คลิกเพื่อลองใหม่)</div>';
+    if(cached&&cached.d)showToast('อัปเดตการแจ้งเตือนไม่ได้ กำลังแสดงข้อมูลเมื่อ '+fmtSyncTime(cached.t),'e');
+    else box.innerHTML='<div class="alert-card loading-alert" style="cursor:pointer;" onclick="loadAlerts()">⚠️ โหลดการแจ้งเตือนไม่ได้: '+e.message+' (คลิกเพื่อลองใหม่)</div>';
+  }finally{
+    box.style.opacity='';
   }
 }
 
@@ -4160,19 +4181,34 @@ function renderDetailedReportPrintWindow(res){
   showToast('เปิดหน้าต่างพิมพ์แล้ว — เลือก "Save as PDF" ได้เลย ✅','s');
 }
 
+var ssStatsSeq=0;
 async function loadSalesStatsDashboard(){
   var dateFrom=safeDateFromInput('ss-date-from');
   var dateTo=safeDateFromInput('ss-date-to');
   var body=document.getElementById('ss-summary-body');
-  body.innerHTML='<tr><td colspan="8"><div class="loading"><div class="spinner"></div></div></td></tr>';
-  document.getElementById('ss-dash-sub').textContent='สรุปผลงาน '+fmtDate(dateFrom)+' — '+fmtDate(dateTo);
+  var seq=++ssStatsSeq;
+  var key=DATA_CACHE_PREFIX+role+'_stats', range=dateFrom+'_'+dateTo, cached=null;
+  try{cached=JSON.parse(localStorage.getItem(key));}catch(e){}
+  if(cached&&cached.range!==range)cached=null;
+  var sub=document.getElementById('ss-dash-sub');
+  var label='สรุปผลงาน '+fmtDate(dateFrom)+' — '+fmtDate(dateTo);
+  function draw(list){
+    renderSalesStatsNumStrip(list);
+    renderSalesStatsChart(list);
+    renderSalesStatsTable(list);
+  }
+  if(cached){draw(cached.d);sub.textContent=label+' (กำลังอัปเดต)';}
+  else{body.innerHTML='<tr><td colspan="8"><div class="loading"><div class="spinner"></div></div></td></tr>';sub.textContent=label;}
   try{
     var res=await apiGet('getSalesStatsRange',{dateFrom:dateFrom,dateTo:dateTo});
     if(!res||res.success===false)throw new Error((res&&res.error)||'โหลดไม่สำเร็จ');
-    renderSalesStatsNumStrip(res.summary||[]);
-    renderSalesStatsChart(res.summary||[]);
-    renderSalesStatsTable(res.summary||[]);
+    if(seq!==ssStatsSeq)return;
+    draw(res.summary||[]);
+    sub.textContent=label;
+    try{localStorage.setItem(key,JSON.stringify({range:range,d:res.summary||[]}));}catch(e){}
   }catch(e){
+    if(seq!==ssStatsSeq)return;
+    if(cached){sub.textContent=label+' (อัปเดตไม่สำเร็จ แสดงข้อมูลเดิม)';return;}
     body.innerHTML='<tr><td colspan="8"><div class="empty">❌ โหลดข้อมูลไม่ได้: '+e.message+' <button class="btn btn-out btn-xs" onclick="loadSalesStatsDashboard()">ลองใหม่</button></div></td></tr>';
     document.getElementById('ss-num-strip').innerHTML='';
   }
