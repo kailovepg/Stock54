@@ -2070,7 +2070,17 @@ async function runCarGroupAIAnalysis(){
       priceLatest:pnums.length?pnums[pnums.length-1]:null,
       pricePrev:pnums.length>=2?pnums[pnums.length-2]:null,
       mileage:getDisplayMile(c),
-      enterDate:fmtDate(c[COL.date])
+      enterDate:fmtDate(c[COL.date]),
+      // PATCH:ai-car-detail
+      daysInStock:(function(){var d=toDate(c[COL.date]);return d?Math.max(0,Math.floor((Date.now()-d.getTime())/86400000)):null;})(),
+      grade:gradeStars(c).replace('⭐',''),
+      hasReport:hasInspection(c),
+      fuel:c[COL.fuel]||'',
+      remark:String(c[COL.remark]||'').trim(),
+      equipment:[['Book Service',COL.bookService],['คู่มือ',COL.manual],['กุญแจสำรอง',COL.spareKey]].map(function(e){
+        var v=String(c[e[1]]||'').trim();
+        return e[0]+': '+((!v||v==='-')?'ไม่ระบุ':(isEquipHas(v)?'มี':'ไม่มี'));
+      }).join(', ')
     };
   });
   try{
