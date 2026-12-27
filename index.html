@@ -1389,28 +1389,6 @@ function limiterRun(name,fn){
   });
 }
 
-// ===== INIT — เปิดแอปทันทีด้วย session ที่จำไว้ (ไม่รอ validate) แล้วตรวจ token เบื้องหลัง =====
-(function(){
-  var saved=localStorage.getItem('as_session');
-  if(saved){
-    try{
-      var d=JSON.parse(saved);
-      if(d.token){
-        authToken=d.token;
-        if(d.role&&d.name){
-          role=d.role;
-          userName=d.name;
-          route();
-          validateSavedSession(d.token,true);
-        }else{
-          validateSavedSession(d.token,false);
-        }
-        return;
-      }
-    }catch(e){}
-  }
-  showLoginPage();
-})();
 
 async function validateSavedSession(token,silent){
   try{
@@ -1737,7 +1715,9 @@ async function loadSalesData(opts){
   var cached=null;
   if(!hadData){
     cached=cacheLoad();
-    if(cached&&cached.d&&Array.isArray(cached.d.cars)){applySalesData(cached.d);hadData=true;}else cached=null;
+    try{
+      if(cached&&cached.d&&Array.isArray(cached.d.cars)){applySalesData(cached.d);hadData=true;}else cached=null;
+    }catch(e){console.error('cache render error:',e);cached=null;}
   }
   if(!opts.background){
     if(cached)setSyncPill('loading','⏳ กำลังอัปเดตข้อมูล (ข้อมูลที่แสดงบันทึกไว้เมื่อ '+fmtSyncTime(cached.t)+')');
@@ -1815,7 +1795,9 @@ async function loadAdminData(opts){
   var cached=null;
   if(!hadData){
     cached=cacheLoad();
-    if(cached&&cached.d&&Array.isArray(cached.d.cars)){applyAdminData(cached.d);hadData=true;}else cached=null;
+    try{
+      if(cached&&cached.d&&Array.isArray(cached.d.cars)){applyAdminData(cached.d);hadData=true;}else cached=null;
+    }catch(e){console.error('cache render error:',e);cached=null;}
   }
   if(!opts.background){
     if(cached)setSyncPill('loading','⏳ กำลังอัปเดตข้อมูล (ข้อมูลที่แสดงบันทึกไว้เมื่อ '+fmtSyncTime(cached.t)+')');
@@ -4558,6 +4540,29 @@ function renderPendingDealsList(deals){
   el.innerHTML=html;
 }
 
+// PATCH:grades-init
+// ===== INIT — เปิดแอปทันทีด้วย session ที่จำไว้ (ไม่รอ validate) แล้วตรวจ token เบื้องหลัง =====
+(function(){
+  var saved=localStorage.getItem('as_session');
+  if(saved){
+    try{
+      var d=JSON.parse(saved);
+      if(d.token){
+        authToken=d.token;
+        if(d.role&&d.name){
+          role=d.role;
+          userName=d.name;
+          route();
+          validateSavedSession(d.token,true);
+        }else{
+          validateSavedSession(d.token,false);
+        }
+        return;
+      }
+    }catch(e){}
+  }
+  showLoginPage();
+})();
 </script>
 </body>
 </html>
